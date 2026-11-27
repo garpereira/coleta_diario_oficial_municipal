@@ -7,10 +7,48 @@ from datetime import datetime, timedelta
 BASE = "https://macapa.ap.gov.br"
 URL = f"{BASE}"+"/diarios-oficiais/"
 
-def call(method, params=None, updates=None):
-  """Faz o POST /livewire/update, como o navegador faz."""
-  
 
+def livewire_call(
+  req_session: requests.Session,
+  update_url: str,
+  token_session: str,
+  snapshot: str,
+  method: str,
+  params: list,
+  updates: dict,
+) -> str:
+  """Chama um método do componente Livewire e devolve o novo snapshot."""
+  payload = {
+    "_token": token_session,
+    "components": [
+      {
+        "calls": [{"path": "", "method": method, "params": params}],
+        "snapshot": snapshot,
+        "updates": updates,
+      }
+    ],
+  }
+  response = req_session.post(
+    update_url,
+    json=payload,
+    headers={
+      "X-Livewire": "",
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Origin": BASE,
+      "Referer": URL,
+    },
+    timeout=30,
+  )
+  response.raise_for_status()
+  return response.json()["components"][0]["snapshot"]
+
+def parse_results(snapshot: str) -> tuple[list[dict], dict]:
+  """Extrai a lista de diários e os dados do snapshot Livewire."""
+  data = json.loads(snapshot)["data"]
+  # Formato Livewire: [[ [item, {"s":"arr"}], ... ], {"s":"arr"}]
+  items = [entry[0] for entry in data["searchResults"][0]]
+  return items, data
 
 def start(n_days:int):
   req_session = requests.Session()
@@ -28,8 +66,6 @@ def start(n_days:int):
 
   for conteudo in soup.find_all(attrs={"wire:snapshot": True}):
     snapshot = conteudo["wire:snapshot"]
-  # Agora preciso fazer um post com data de busca com os target
-  # wire:search
 
   currentDay = datetime.now()
   initialDate = currentDay - timedelta(days=n_days)
@@ -37,44 +73,26 @@ def start(n_days:int):
   currentDay = currentDay.strftime("%Y-%m-%d")
   initialDate = initialDate.strftime("%Y-%m-%d")
 
-  payload = {
-    "_token": token_session,
-    "components": [
-      {
-        "calls": [
-          {
-            "path": "",
-            "method": "search",
-            "params": [],
-          }
-        ],
-        "snapshot": snapshot,
-        "updates": {"initialDate": initialDate, "finalDate": currentDay},
-      }
-    ]
-  }
-
-  response = req_session.post(
-    update_url,
-    json=payload,
-    headers={
-      "X-Livewire": "",
-      "Content-Type": " /json",
-      "Accept": "application/json",
-      "Origin": BASE,
-      "Referer": URL,
-    },
-    timeout=30,
+  # Página 1: dispara a busca com o intervalo de datas
+  snapshot = livewire_call(
+    req_session, update_url, token_session,
+    snapshot, "search", [], {"initialDate": initialDate, "finalDate": currentDay},
   )
-  response.raise_for_status()
-  components = response.json()["components"][0]
-  snapshot = components["snapshot"]
-  total_pages = snapshot["totalPages"]
-  content_per_page = snapshot["perPage"] 
-  print(snapshot)
+  diarios, data = parse_results(snapshot)
+  total_pages = data.get("totalPages", 1)
 
-  # Preciso estruturar essa saida
+  # Páginas 2..N: reenvia o snapshot mais recente chamando setPage(n)
+  for page in range(2, total_pages + 1):
+    snapshot = livewire_call(
+      req_session, update_url, token_session,
+      snapshot, "setPage", [page], {},
+    )
+    items, _ = parse_results(snapshot)
+    diarios.extend(items)
 
+  print(json.dumps(diarios, ensure_ascii=False, indent=2))
+  print(f"Total: {len(diarios)} diários em {total_pages} página(s)")
+  return diarios
 
 if __name__ == "__main__":
   if len(argv) != 2:
@@ -82,4 +100,4 @@ if __name__ == "__main__":
     exit(1)
 
   days = argv[1].split("=")[1]
-  start(int(days))
+  result = start(int(days))
