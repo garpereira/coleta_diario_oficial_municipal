@@ -3,7 +3,6 @@ import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from time import sleep
-from urllib.parse import urlencode
 
 import requests
 
