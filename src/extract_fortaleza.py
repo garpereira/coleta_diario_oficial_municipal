@@ -150,6 +150,8 @@ def padroniza_entry(entry: dict) -> dict:
     "paginas_sem_texto": entry["paginas_sem_texto"],
     "paginas_ocr": entry["paginas_ocr"],
     "ocr_confianca": entry["ocr_confianca"],
+    "paginas_baixa_confianca": entry["paginas_baixa_confianca"],
+    "paginas_paisagem": entry["paginas_paisagem"],
   }
 
 def salva_jsonl(diarios: list[dict]) -> Path:
