@@ -1,25 +1,57 @@
-import argparse
 import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
+import sys
 from time import sleep
-
+import logging
 import requests
+import argparse
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
 BASE = "https://diariooficial.fortaleza.ce.gov.br"
 URL = f"{BASE}/"
 SEARCH_URL = f"{BASE}/api/search"
-OUTPUT = Path("data/fortaleza_listagem.json")
+OUTPUT = Path("data/raw/fortaleza.json")
 # O site grava a hora da última busca no cookie de sessão e exige captcha
 # se duas buscas chegarem com menos de ~5s de intervalo.
 DELAY_SECONDS = 6
 PAGE_SIZE = 200  # máximo aceito pela API (valores maiores são reduzidos para 200)
+DOWNLOAD = False  # se True, baixa os PDFs; se False, apenas gera a listagem
 
 
-def search_page(req_session: requests.Session, year: int, page: int) -> dict:
+def monta_link_pdf(entry: dict) -> str:
+  """Monta o link do PDF da edição a partir do id e do nome do arquivo.
+  Exemplo: https://diariooficial.fortaleza.ce.gov.br/api/nodes/2ee97a46-8fab-4bba-a97a-468fab9bba04/content?inline=1&name=26112026%20-%2018445.pdf
+  """
+  query = f"inline=1&name={entry['name'].replace(" ","%20")}"
+  return f"{BASE}/api/nodes/{entry['id']}/content?{query}"
+
+def baixa_pdfs(entries: list[dict], req_session: requests.Session) -> list[dict]:
+  """Baixa os PDFs das edições listadas."""
+  logging.info(f"Baixando PDFs das edições listadas ({len(entries)} arquivos)...")
+  for entry in entries:
+    pdf_url = entry["link"]
+    pdf_path = Path("data/pdf") / "fortaleza" / f"{entry['name']}"
+    entry["local_path"] = str(pdf_path)
+    entry["coletado_em"] = None
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    if pdf_path.exists():
+      logging.info(f"PDF já existe: {pdf_path}")
+      continue
+    logging.info(f"Baixando PDF: {pdf_url} -> {pdf_path}")
+    response = req_session.get(pdf_url, timeout=60)
+    response.raise_for_status()
+    pdf_path.write_bytes(response.content)
+    logging.info(f"PDF salvo: {pdf_path}")
+    entry["coletado_em"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    sleep(DELAY_SECONDS)
+  return entries
+
+def busca_dados_paginado(req_session: requests.Session, year:int, page: int) -> dict:
   """Busca uma página de resultados da API para o ano informado."""
   payload = {
-    "ano": str(year),
+    "ano": year,
     "captcha": "",
     "conteudo": None,
     "mes": "",
@@ -39,31 +71,20 @@ def search_page(req_session: requests.Session, year: int, page: int) -> dict:
     timeout=60,
   )
   if response.status_code == 400 and response.json().get("requiresCaptcha"):
-    raise RuntimeError(
-      f"A fonte exigiu captcha (ano {year}, página {page}). "
-      "Aumente DELAY_SECONDS e tente novamente."
-    )
+    logging.error(f"A fonte exigiu captcha (página {page}). Aumente DELAY_SECONDS e tente novamente.")
+    exit(1)
   response.raise_for_status()
   return response.json()["list"]
 
-
-def pdf_url(entry: dict) -> str:
-  """Monta o link do PDF da edição a partir do id e do nome do arquivo.
-  Exemplo: https://diariooficial.fortaleza.ce.gov.br/api/nodes/2ee97a46-8fab-4bba-a97a-468fab9bba04/content?inline=1&name=26112026%20-%2018445.pdf
-  """
-  query = f"inline=1&name={entry['name'].replace(" ","%20")}"
-  return f"{BASE}/api/nodes/{entry['id']}/content?{query}"
-
-
-def fetch_year(req_session: requests.Session, year: int) -> tuple[list[dict], int]:
-  """Percorre todas as páginas de um ano e devolve as entries e o nº de páginas."""
+def buscar_dados(req_session: requests.Session, year: int) -> tuple[list[dict], int]:
+  """Percorre todas as páginas da API e devolve as entries e o nº de páginas."""
   entries = []
   page = 1
   while True:
-    result = search_page(req_session, year, page)
+    result = busca_dados_paginado(req_session, year, page)
     for item in result["entries"]:
       entry = item["entry"]
-      entry["link"] = pdf_url(entry)
+      entry["link"] = monta_link_pdf(entry)
       entries.append(entry)
     if not result["pagination"]["hasMoreItems"]:
       return entries, page
@@ -74,6 +95,42 @@ def publication_date(entry: dict) -> date:
   # Formato da API: "2026-11-26T00:00:00"
   return date.fromisoformat(entry["dataPublicacao"][:10])
 
+
+# Tipo de edicao é necessario verificar se há alguma informação dentro dos dados extraidos
+# Se não houver qualquer informação, checar pelas características do que é um arquivo
+# Fontes:
+## https://glossario.noticiasgamadf.com.br/glossario/o-que-e-diario-oficial/
+## https://e-dou.com.br/guia-diario-oficial-da-uniao/
+
+def tipo_edicao(entry: dict) -> str:
+  pass
+
+def filtrar_por_data(entries: list[dict], initial_date: date, final_date: date) -> list[dict]:
+  """Filtra a lista de entries para o intervalo de datas informado."""
+  return [e for e in entries if initial_date <= publication_date(e) <= final_date]
+
+def remover_duplicatas(entries: list[dict]) -> list[dict]:
+  """A fonte às vezes publica o mesmo PDF duas vezes com outro nome
+  (ex.: "10112026 - 18434-t.pdf" e "16112026 - 18438 (1).pdf", ambos byte a byte
+  iguais ao original). Considera duplicata: mesmo número, mesma data e mesmo
+  tamanho. Mantém o nome mais curto (o nome padrão "DDMMAAAA - NNNNN.pdf")."""
+  unicas = {}
+  for entry in sorted(entries, key=lambda e: len(e["name"])):
+    chave = (entry["nrDiarioOficial"], entry["dataPublicacao"], entry["sizeInBytes"])
+    unicas.setdefault(chave, entry)
+  return sorted(unicas.values(), key=publication_date)
+
+def padroniza_entry(entry: dict) -> dict:
+  """Converte uma entry da API para o formato padrão de saída."""
+  return {
+    "fonte": "fortaleza",
+    "data_publicacao": publication_date(entry).isoformat(),
+    "numero_edicao": entry["nrDiarioOficial"],
+    "tipo": entry["tipo"],
+    "url": entry["link"],
+    "text": entry["text"],
+    "coletado_em": entry.get("coletado_em") if entry.get("coletado_em") else None,
+  }
 
 def save_listing(diarios: list[dict], initial_date: date, final_date: date, total_pages: int, collected_at: str) -> Path:
   """Salva a listagem crua da fonte para ser usada pela extração e verificação."""
@@ -90,38 +147,33 @@ def save_listing(diarios: list[dict], initial_date: date, final_date: date, tota
   OUTPUT.write_text(json.dumps(listing, ensure_ascii=False, indent=2), encoding="utf-8")
   return OUTPUT
 
-
-def start(initial_date: date, final_date: date) -> list[dict]:
+def extracao_fortaleza(download: bool) -> None:
+  final_date = date.today()
+  initial_date = final_date - timedelta(days=59)
   collected_at = datetime.now().astimezone().isoformat(timespec="seconds")
   req_session = requests.Session()
-  req = req_session.get(URL, timeout=30)
-  req.raise_for_status()  # Se ocorrer erro http lança o erro
 
-  # A API só filtra por ano: busca cada ano do intervalo e filtra pela data depois
-  diarios = []
+  # A API permite buscar sem um intervalo definido de datas
+  listaDiarios = []
   total_pages = 0
   for year in range(initial_date.year, final_date.year + 1):
-    entries, pages = fetch_year(req_session, year)
+    entries, pages = buscar_dados(req_session, year)
     total_pages += pages
-    diarios.extend(e for e in entries if initial_date <= publication_date(e) <= final_date)
-    sleep(DELAY_SECONDS)
+    listaDiarios.extend(filtrar_por_data(entries, initial_date, final_date))
 
-  diarios.sort(key=publication_date)
-  path = save_listing(diarios, initial_date, final_date, total_pages, collected_at)
-  print(f"Total: {len(diarios)} diários em {total_pages} página(s) -> {path}")
-  return diarios
+  listaDiarios = remover_duplicatas(listaDiarios)
 
+  if download:
+    listaDiarios = baixa_pdfs(listaDiarios, req_session)
+
+  path = save_listing(listaDiarios, initial_date, final_date, total_pages, collected_at)
+  print(f"Total: {len(listaDiarios)} diários em {total_pages} página(s) -> {path}")
 
 if __name__ == "__main__":
-  today = date.today()
-  parser = argparse.ArgumentParser(description="Lista os diários oficiais de Fortaleza em um intervalo de datas.")
-  parser.add_argument("--inicio", type=date.fromisoformat, default=today - timedelta(days=59),
-                      help="Data inicial no formato AAAA-MM-DD (padrão: hoje - 59 dias)")
-  parser.add_argument("--fim", type=date.fromisoformat, default=today,
-                      help="Data final no formato AAAA-MM-DD (padrão: hoje)")
+  logging.info("Executando extração de listagem do Diário Oficial de Fortaleza...\n")
+  parser = argparse.ArgumentParser(description="Extrai listagem do Diário Oficial de Fortaleza.")
+  parser.add_argument("--download", type=bool, default=False, help="Se True, baixa os PDFs; se False, apenas gera a listagem.")
   args = parser.parse_args()
-
-  if args.inicio > args.fim:
-    parser.error("--inicio deve ser anterior ou igual a --fim")
-
-  start(args.inicio, args.fim)
+  if args.download:
+    logging.info("Download de PDFs ativado.")
+  extracao_fortaleza(args.download)
