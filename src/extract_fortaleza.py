@@ -21,7 +21,6 @@ OUTPUT_JSONL = Path("data/fortaleza.jsonl")
 # se duas buscas chegarem com menos de ~5s de intervalo.
 DELAY_SECONDS = 6
 PAGE_SIZE = 200  # máximo aceito pela API (valores maiores são reduzidos para 200)
-DOWNLOAD = False  # se True, baixa os PDFs; se False, apenas gera a listagem
 
 
 def monta_link_pdf(entry: dict) -> str:
@@ -86,8 +85,10 @@ def busca_dados_paginado(req_session: requests.Session, year:int, page: int) -> 
   response.raise_for_status()
   return response.json()["list"]
 
-def buscar_dados(req_session: requests.Session, year: int) -> tuple[list[dict], int]:
-  """Percorre todas as páginas da API e devolve as entries e o nº de páginas."""
+def buscar_dados(req_session: requests.Session, year: int) -> tuple[list[dict], int, int]:
+  """Percorre todas as páginas da API e devolve as entries, o nº de páginas e o
+  total de itens que a própria API diz ter (totalItems), usado na verificação
+  para provar que a paginação não perdeu nada."""
   entries = []
   page = 1
   while True:
@@ -97,7 +98,7 @@ def buscar_dados(req_session: requests.Session, year: int) -> tuple[list[dict], 
       entry["link"] = monta_link_pdf(entry)
       entries.append(entry)
     if not result["pagination"]["hasMoreItems"]:
-      return entries, page
+      return entries, page, result["pagination"]["totalItems"]
     page += 1
     sleep(DELAY_SECONDS)
 
@@ -160,7 +161,8 @@ def salva_jsonl(diarios: list[dict]) -> Path:
       f.write(json.dumps(padroniza_entry(entry), ensure_ascii=False) + "\n")
   return OUTPUT_JSONL
 
-def save_listing(diarios: list[dict], initial_date: date, final_date: date, total_pages: int, collected_at: str) -> Path:
+def save_listing(diarios: list[dict], initial_date: date, final_date: date, total_pages: int,
+                 totais_api: dict, collected_at: str) -> Path:
   """Salva a listagem crua da fonte (sem o texto, que vai para o JSONL)."""
   OUTPUT.parent.mkdir(parents=True, exist_ok=True)
   listing = {
@@ -169,6 +171,7 @@ def save_listing(diarios: list[dict], initial_date: date, final_date: date, tota
     "data_final": final_date.isoformat(),
     "coletado_em": collected_at,
     "total_paginas": total_pages,
+    "totais_api": totais_api,
     "total_edicoes": len(diarios),
     "edicoes": [{k: v for k, v in e.items() if k != "texto"} for e in diarios],
   }
@@ -178,13 +181,13 @@ def save_listing(diarios: list[dict], initial_date: date, final_date: date, tota
 def extracao_fortaleza(initial_date: date, final_date: date, download: bool) -> None:
   collected_at = datetime.now().astimezone().isoformat(timespec="seconds")
   req_session = requests.Session()
-
-  # A API permite buscar sem um intervalo definido de datas
   listaDiarios = []
   total_pages = 0
+  totais_api = {}
   for year in range(initial_date.year, final_date.year + 1):
-    entries, pages = buscar_dados(req_session, year)
+    entries, pages, total_items = buscar_dados(req_session, year)
     total_pages += pages
+    totais_api[str(year)] = {"informado": total_items, "recebido": len(entries)}
     listaDiarios.extend(filtrar_por_data(entries, initial_date, final_date))
 
   # Com download, baixa tudo antes e remove duplicatas pelo hash do conteúdo.
@@ -198,7 +201,7 @@ def extracao_fortaleza(initial_date: date, final_date: date, download: bool) -> 
       entry.update(extrai_texto(entry["local_path"]))
       entry["tipo"] = tipo_edicao(entry)
 
-  path = save_listing(listaDiarios, initial_date, final_date, total_pages, collected_at)
+  path = save_listing(listaDiarios, initial_date, final_date, total_pages, totais_api, collected_at)
   print(f"Total: {len(listaDiarios)} diários em {total_pages} página(s) -> {path}")
   if download:
     print(f"Edições com texto -> {salva_jsonl(listaDiarios)}")
@@ -211,11 +214,10 @@ if __name__ == "__main__":
                       help="AAAA-MM-DD (padrão: 59 dias antes de hoje, totalizando 60 dias)")
   parser.add_argument("data_final", nargs="?", type=date.fromisoformat, default=hoje,
                       help="AAAA-MM-DD (padrão: hoje)")
-  parser.add_argument("--download", action="store_true", help="Baixa os PDFs além de gerar a listagem.")
+  parser.add_argument("--so-listagem", action="store_true",
+                      help="Só gera a listagem, sem baixar os PDFs nem extrair o texto.")
   args = parser.parse_args()
   if args.data_inicial > args.data_final:
     parser.error("data_inicial deve ser anterior ou igual a data_final")
   logging.info(f"Intervalo: {args.data_inicial} a {args.data_final}")
-  if args.download:
-    logging.info("Download de PDFs ativado.")
-  extracao_fortaleza(args.data_inicial, args.data_final, args.download)
+  extracao_fortaleza(args.data_inicial, args.data_final, download=not args.so_listagem)
