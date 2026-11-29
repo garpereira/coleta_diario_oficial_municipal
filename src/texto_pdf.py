@@ -59,11 +59,15 @@ def junta_linhas(boxes, txts) -> str:
 
 
 def ocr_imagens(page: pymupdf.Page) -> tuple[str, list[float]]:
-  """OCR da área que contém todas as imagens da página. Devolve o texto e as
-  confianças de cada trecho reconhecido."""
+  """OCR da área que contém todas as imagens da página."""
   area = pymupdf.Rect()
   for info in page.get_image_info():
     area |= pymupdf.Rect(info["bbox"])
+  return ocr_regiao(page, area)
+
+
+def ocr_regiao(page: pymupdf.Page, area: pymupdf.Rect) -> tuple[str, list[float]]:
+  """OCR de uma região da página. Devolve o texto e a confiança de cada trecho."""
   pix = page.get_pixmap(dpi=OCR_DPI, clip=area & page.rect, colorspace=pymupdf.csRGB, alpha=False)
   img = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, 3)
   resultado = motor_ocr()(img)
