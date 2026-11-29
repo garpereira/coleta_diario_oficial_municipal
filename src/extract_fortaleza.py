@@ -5,8 +5,11 @@ from pathlib import Path
 import sys
 from time import sleep
 import logging
+import re
 import requests
 import argparse
+
+from texto_pdf import extrai_texto
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
@@ -125,15 +128,14 @@ def publication_date(entry: dict) -> date:
 # }
 
 def tipo_edicao(entry: dict) -> str:
-  # Verifica se o nome do arquivo contém "Suplemento"
-  if "Suplemento" in entry["name"]:
+  """Tipo da edição a partir do nome do arquivo, do número e do cabeçalho do PDF.
+
+  Suplemento: a fonte marca no nome ("Suplemento - 17102025 - 18175.pdf") e no
+  número ("18175s"). Extra: nenhum caso encontrado).
+  """
+  if "suplemento" in entry["name"].lower() or "s" in entry["nrDiarioOficial"].lower():
     return "suplemento"
-  # Verifica se o nome do arquivo contém "Extra"
-  elif "Extra" in entry["name"]:
-    return "extra"
-  # Caso contrário, assume que é uma edição normal
-  else:
-    return "normal"
+  return "normal"
 
 def filtrar_por_data(entries: list[dict], initial_date: date, final_date: date) -> list[dict]:
   """Filtra a lista de entries para o intervalo de datas informado."""
@@ -160,7 +162,7 @@ def padroniza_entry(entry: dict) -> dict:
     "numero_edicao": entry["nrDiarioOficial"],
     "tipo": entry["tipo"],
     "url": entry["link"],
-    "text": entry["text"],
+    "texto": entry["texto"],
     "coletado_em": entry.get("coletado_em") if entry.get("coletado_em") else None,
   }
 
@@ -196,6 +198,12 @@ def extracao_fortaleza(initial_date: date, final_date: date, download: bool) -> 
     listaDiarios = baixa_pdfs(listaDiarios, req_session)
   listaDiarios = remover_duplicatas(listaDiarios)
 
+  if download:
+    for entry in listaDiarios:
+      logging.info(f"Extraindo texto: {entry['local_path']}")
+      entry.update(extrai_texto(entry["local_path"]))
+      entry["tipo"] = tipo_edicao(entry)
+  
   path = save_listing(listaDiarios, initial_date, final_date, total_pages, collected_at)
   print(f"Total: {len(listaDiarios)} diários em {total_pages} página(s) -> {path}")
 
