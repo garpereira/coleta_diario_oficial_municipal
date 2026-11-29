@@ -1,2 +1,5 @@
 .venv
 .pdf
+/data/pdf
+/src/__pycache__
+/exemplos
