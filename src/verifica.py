@@ -14,6 +14,7 @@ import re
 import sys
 from collections import Counter
 from datetime import date, datetime, timedelta
+from difflib import SequenceMatcher
 from pathlib import Path
 
 TIPOS = {"normal", "extra", "suplemento"}
@@ -35,7 +36,15 @@ EXCECOES = {
   ("fortaleza", "18435", "cabecalho"):
     "o PDF da fonte saiu impresso como Nº 18.434 (mesmo número da edição de 10/11); "
     "a data 11/11 e o conteúdo conferem, e 18435 é o número que segue a sequência da API",
+  ("macapa", "5390", "sem_texto"):
+    "a p. 40 é um formulário em branco do edital (tabela vazia, só o cabeçalho tem texto), conferido na imagem",
+  ("macapa", "5418", "ancora"):
+    "nas p. 47 e 55 o cabeçalho do escaneamento está borrado (p. 47) ou é uma faixa cinza sem texto (p. 55); "
+    "a tabela de conteúdo das duas páginas foi lida, conferido na imagem",
 }
+
+# Fontes que não informam o total de itens da busca (não há com o que comparar a paginação).
+FONTES_SEM_TOTAL = {"macapa": "a fonte não informa o total de itens da busca"}
 
 erros: list[str] = []
 avisos: list[str] = []
@@ -48,14 +57,16 @@ def problema(fonte: str, numero: str, regra: str, msg: str) -> None:
     erros.append(msg)
 
 
-def verifica_completude(registros: list[dict], listagem: dict) -> None:
+def verifica_completude(fonte: str, registros: list[dict], listagem: dict) -> None:
   # 1. A paginação da API trouxe tudo o que a própria API diz ter?
   totais = listagem.get("totais_api")
-  if not totais:
+  if not totais and fonte in FONTES_SEM_TOTAL:
+    avisos.append(f"{FONTES_SEM_TOTAL[fonte]}: completude conferida só pela numeração e pelos dias úteis")
+  elif not totais:
     erros.append("listagem sem totais_api: não há como provar que a paginação veio completa")
-  for ano, t in (totais or {}).items():
+  for chave, t in (totais or {}).items():
     if t["informado"] != t["recebido"]:
-      erros.append(f"{ano}: API informou {t['informado']} itens, recebidos {t['recebido']}")
+      erros.append(f"{chave}: fonte informou {t['informado']} itens, recebidos {t['recebido']}")
 
   # 2. Tudo o que foi listado virou registro com texto, e nada fora do intervalo.
   if len(registros) != listagem["total_edicoes"]:
@@ -101,9 +112,12 @@ def verifica_texto(fonte: str, r: dict) -> None:
   if len(paginas) != r["paginas"]:
     erros.append(f"{n}: PDF tem {r['paginas']} páginas, texto tem {len(paginas)}")
   if r["paginas_sem_texto"]:
-    erros.append(f"{n}: páginas sem texto {r['paginas_sem_texto']}")
+    problema(fonte, n, "sem_texto", f"{n}: páginas sem texto {r['paginas_sem_texto']}")
   if r["ocr_confianca"] is not None and r["ocr_confianca"] < MIN_CONFIANCA_OCR:
     erros.append(f"{n}: confiança do OCR {r['ocr_confianca']} < {MIN_CONFIANCA_OCR}")
+  # A média da edição esconde uma página ruim (ex.: página girada lida como lixo).
+  if r["paginas_baixa_confianca"]:
+    erros.append(f"{n}: páginas com OCR de baixa confiança {r['paginas_baixa_confianca']}")
 
   # Ilegível: caractere de substituição, glifo sem Unicode, UTF-8 lido como latin-1.
   lixo = texto.count("�") + len(re.findall(r"\(cid:\d+\)", texto)) + len(re.findall("Ã[§£©¡³ª­µº]", texto))
@@ -117,18 +131,26 @@ def verifica_texto(fonte: str, r: dict) -> None:
     erros.append(f"{n}: texto pouco legível (letras {letras:.0%}, palavras comuns {comuns:.0%})")
 
   # O cabeçalho da 1ª página confirma número e data dos metadados.
+  # "18.407" -> "18407"; "5234 - A" -> "5234-A"
   cabecalho = re.sub(r"(\d)\.(\d)", r"\1\2", paginas[0][:400])
+  cabecalho = re.sub(r"(\d)\s*-\s*([A-Z])\b", r"\1-\2", cabecalho)
   d = date.fromisoformat(r["data_publicacao"])
   if not re.search(rf"\b{re.escape(n)}\b", cabecalho):
     problema(fonte, n, "cabecalho", f"{n}: número da edição não aparece no cabeçalho do PDF")
-  if not re.search(rf"\b0?{d.day} de {MESES[d.month - 1]} de {d.year}", cabecalho, re.I):
+  # O mês é comparado com tolerância: o OCR às vezes troca uma letra ("novemDro").
+  datas = re.findall(rf"\b0?{d.day}\s*de\s*(\w+)\s*de\s*{d.year}", cabecalho, re.I)
+  if not any(SequenceMatcher(None, m.lower(), MESES[d.month - 1]).ratio() >= 0.8 for m in datas):
     problema(fonte, n, "cabecalho", f"{n}: data {d} não aparece no cabeçalho do PDF")
 
-  # Fortaleza imprime "PÁGINA N" a partir da 2ª página: nenhuma faltou ou trocou de lugar.
-  if fonte == "fortaleza":
-    fora = [i for i, p in enumerate(paginas[1:], start=2) if not re.search(rf"PÁGINA {i}\b", p[:300])]
+  # A partir da 2ª página o cabeçalho traz o número da página ("PÁGINA 2" em
+  # Fortaleza, "pág. 02" em Macapá): nenhuma faltou ou trocou de lugar.
+  # Em páginas paisagem de Macapá o cabeçalho fica na vertical e não é lido.
+  ancora = {"fortaleza": r"PÁGINA 0?{i}\b", "macapa": r"p[áa]g\W*0?{i}\b"}.get(fonte)
+  if ancora:
+    fora = [i for i, p in enumerate(paginas[1:], start=2)
+            if i not in r["paginas_paisagem"] and not re.search(ancora.format(i=i), p[:300], re.I)]
     if fora:
-      erros.append(f"{n}: páginas sem o 'PÁGINA N' esperado: {fora}")
+      problema(fonte, n, "ancora", f"{n}: páginas sem o número de página esperado no cabeçalho: {fora}")
 
 
 def verifica_metadados(r: dict) -> None:
@@ -178,7 +200,7 @@ def main() -> None:
   listagem = json.loads(Path(f"data/raw/{args.fonte}.json").read_text(encoding="utf-8"))
   print(f"{args.fonte}: {len(registros)} edições de {listagem['data_inicial']} a {listagem['data_final']}")
 
-  verifica_completude(registros, listagem)
+  verifica_completude(args.fonte, registros, listagem)
   verifica_duplicatas(registros)
   for r in registros:
     verifica_texto(args.fonte, r)
