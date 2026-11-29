@@ -5,7 +5,6 @@ from pathlib import Path
 import sys
 from time import sleep
 import logging
-import re
 import requests
 import argparse
 
@@ -17,6 +16,7 @@ BASE = "https://diariooficial.fortaleza.ce.gov.br"
 URL = f"{BASE}/"
 SEARCH_URL = f"{BASE}/api/search"
 OUTPUT = Path("data/raw/fortaleza.json")
+OUTPUT_JSONL = Path("data/fortaleza.jsonl")
 # O site grava a hora da última busca no cookie de sessão e exige captcha
 # se duas buscas chegarem com menos de ~5s de intervalo.
 DELAY_SECONDS = 6
@@ -99,33 +99,11 @@ def buscar_dados(req_session: requests.Session, year: int) -> tuple[list[dict], 
     if not result["pagination"]["hasMoreItems"]:
       return entries, page
     page += 1
-    sleep(DELAY_SECONDS)  # intervalo entre requisições para não sobrecarregar a fonte
+    sleep(DELAY_SECONDS)
 
 def publication_date(entry: dict) -> date:
   # Formato da API: "2026-11-26T00:00:00"
   return date.fromisoformat(entry["dataPublicacao"][:10])
-
-
-# Tipo de edicao é necessario verificar se há alguma informação dentro dos dados extraidos
-# Se não houver qualquer informação, checar pelas características do que é um arquivo
-# Fontes:
-## https://glossario.noticiasgamadf.com.br/glossario/o-que-e-diario-oficial/
-## https://e-dou.com.br/guia-diario-oficial-da-uniao/
-#  exemplo de  suplemento
-# "entry": {
-#   "id": "7de99935-9df3-4654-a999-359df38654a2",
-#   "name": "Suplemento - 17102025 - 18175.pdf", acusa aqui que é um suplemento
-#   "modifiedAt": "2026-04-13T18:55:06.465+0000",
-#   "sizeInBytes": 171846,
-#   "content": {
-#       "sizeInBytes": 171846
-#   },
-#   "isFile": true,
-#   "isFolder": false,
-#   "nrDiarioOficial": "18175s", e tambem aqui
-#   "dataPublicacao": "2025-10-17T00:00:00",
-#   "tituloDescricao": "None"
-# }
 
 def tipo_edicao(entry: dict) -> str:
   """Tipo da edição a partir do nome do arquivo, do número e do cabeçalho do PDF.
@@ -163,11 +141,27 @@ def padroniza_entry(entry: dict) -> dict:
     "tipo": entry["tipo"],
     "url": entry["link"],
     "texto": entry["texto"],
-    "coletado_em": entry.get("coletado_em") if entry.get("coletado_em") else None,
+    "coletado_em": entry["coletado_em"],
+    # usados pela verificação
+    "arquivo": entry["name"],
+    "sha256": entry["sha256"],
+    "paginas": entry["paginas"],
+    "paginas_sem_texto": entry["paginas_sem_texto"],
+    "paginas_ocr": entry["paginas_ocr"],
+    "ocr_confianca": entry["ocr_confianca"],
   }
 
+def salva_jsonl(diarios: list[dict]) -> Path:
+  """Uma edição por linha: o arquivo pode ser lido em streaming e anexado sem
+  reescrever tudo, e cada linha é independente para indexação."""
+  OUTPUT_JSONL.parent.mkdir(parents=True, exist_ok=True)
+  with OUTPUT_JSONL.open("w", encoding="utf-8") as f:
+    for entry in diarios:
+      f.write(json.dumps(padroniza_entry(entry), ensure_ascii=False) + "\n")
+  return OUTPUT_JSONL
+
 def save_listing(diarios: list[dict], initial_date: date, final_date: date, total_pages: int, collected_at: str) -> Path:
-  """Salva a listagem crua da fonte para ser usada pela extração e verificação."""
+  """Salva a listagem crua da fonte (sem o texto, que vai para o JSONL)."""
   OUTPUT.parent.mkdir(parents=True, exist_ok=True)
   listing = {
     "fonte": URL,
@@ -176,7 +170,7 @@ def save_listing(diarios: list[dict], initial_date: date, final_date: date, tota
     "coletado_em": collected_at,
     "total_paginas": total_pages,
     "total_edicoes": len(diarios),
-    "edicoes": diarios,
+    "edicoes": [{k: v for k, v in e.items() if k != "texto"} for e in diarios],
   }
   OUTPUT.write_text(json.dumps(listing, ensure_ascii=False, indent=2), encoding="utf-8")
   return OUTPUT
@@ -203,9 +197,11 @@ def extracao_fortaleza(initial_date: date, final_date: date, download: bool) -> 
       logging.info(f"Extraindo texto: {entry['local_path']}")
       entry.update(extrai_texto(entry["local_path"]))
       entry["tipo"] = tipo_edicao(entry)
-  
+
   path = save_listing(listaDiarios, initial_date, final_date, total_pages, collected_at)
   print(f"Total: {len(listaDiarios)} diários em {total_pages} página(s) -> {path}")
+  if download:
+    print(f"Edições com texto -> {salva_jsonl(listaDiarios)}")
 
 if __name__ == "__main__":
   logging.info("Executando extração de listagem do Diário Oficial de Fortaleza...\n")
