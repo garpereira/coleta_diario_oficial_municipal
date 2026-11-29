@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -28,24 +29,30 @@ def monta_link_pdf(entry: dict) -> str:
   return f"{BASE}/api/nodes/{entry['id']}/content?{query}"
 
 def baixa_pdfs(entries: list[dict], req_session: requests.Session) -> list[dict]:
-  """Baixa os PDFs das edições listadas."""
+  """Baixa os PDFs das edições listadas e registra caminho, hash e data da coleta.
+
+  Reaproveita o PDF já baixado se o tamanho bater com o informado pela API.
+  Se não bater, baixa de novo: a fonte às vezes substitui o arquivo de uma
+  edição já publicada (ex.: a 18445 passou de 2708836 para 3176047 bytes).
+  """
   logging.info(f"Baixando PDFs das edições listadas ({len(entries)} arquivos)...")
   for entry in entries:
-    pdf_url = entry["link"]
-    pdf_path = Path("data/pdf") / "fortaleza" / f"{entry['name']}"
-    entry["local_path"] = str(pdf_path)
-    entry["coletado_em"] = None
+    pdf_path = Path("data/pdf") / "fortaleza" / entry["name"]
     pdf_path.parent.mkdir(parents=True, exist_ok=True)
-    if pdf_path.exists():
+    if pdf_path.exists() and pdf_path.stat().st_size == entry["sizeInBytes"]:
       logging.info(f"PDF já existe: {pdf_path}")
-      continue
-    logging.info(f"Baixando PDF: {pdf_url} -> {pdf_path}")
-    response = req_session.get(pdf_url, timeout=60)
-    response.raise_for_status()
-    pdf_path.write_bytes(response.content)
-    logging.info(f"PDF salvo: {pdf_path}")
-    entry["coletado_em"] = datetime.now().astimezone().isoformat(timespec="seconds")
-    sleep(DELAY_SECONDS)
+      # coleta = quando o arquivo foi baixado
+      coletado_em = datetime.fromtimestamp(pdf_path.stat().st_mtime).astimezone()
+    else:
+      logging.info(f"Baixando PDF: {entry['link']} -> {pdf_path}")
+      response = req_session.get(entry["link"], timeout=60)
+      response.raise_for_status()
+      pdf_path.write_bytes(response.content)
+      coletado_em = datetime.now().astimezone()
+      sleep(DELAY_SECONDS)
+    entry["local_path"] = str(pdf_path)
+    entry["sha256"] = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
+    entry["coletado_em"] = coletado_em.isoformat(timespec="seconds")
   return entries
 
 def busca_dados_paginado(req_session: requests.Session, year:int, page: int) -> dict:
@@ -72,7 +79,7 @@ def busca_dados_paginado(req_session: requests.Session, year:int, page: int) -> 
   )
   if response.status_code == 400 and response.json().get("requiresCaptcha"):
     logging.error(f"A fonte exigiu captcha (página {page}). Aumente DELAY_SECONDS e tente novamente.")
-    exit(1)
+    sys.exit(1)
   response.raise_for_status()
   return response.json()["list"]
 
@@ -101,9 +108,32 @@ def publication_date(entry: dict) -> date:
 # Fontes:
 ## https://glossario.noticiasgamadf.com.br/glossario/o-que-e-diario-oficial/
 ## https://e-dou.com.br/guia-diario-oficial-da-uniao/
+#  exemplo de  suplemento
+# "entry": {
+#   "id": "7de99935-9df3-4654-a999-359df38654a2",
+#   "name": "Suplemento - 17102025 - 18175.pdf", acusa aqui que é um suplemento
+#   "modifiedAt": "2026-04-13T18:55:06.465+0000",
+#   "sizeInBytes": 171846,
+#   "content": {
+#       "sizeInBytes": 171846
+#   },
+#   "isFile": true,
+#   "isFolder": false,
+#   "nrDiarioOficial": "18175s", e tambem aqui
+#   "dataPublicacao": "2025-10-17T00:00:00",
+#   "tituloDescricao": "None"
+# }
 
 def tipo_edicao(entry: dict) -> str:
-  pass
+  # Verifica se o nome do arquivo contém "Suplemento"
+  if "Suplemento" in entry["name"]:
+    return "suplemento"
+  # Verifica se o nome do arquivo contém "Extra"
+  elif "Extra" in entry["name"]:
+    return "extra"
+  # Caso contrário, assume que é uma edição normal
+  else:
+    return "normal"
 
 def filtrar_por_data(entries: list[dict], initial_date: date, final_date: date) -> list[dict]:
   """Filtra a lista de entries para o intervalo de datas informado."""
@@ -113,10 +143,12 @@ def remover_duplicatas(entries: list[dict]) -> list[dict]:
   """A fonte às vezes publica o mesmo PDF duas vezes com outro nome
   (ex.: "10112026 - 18434-t.pdf" e "16112026 - 18438 (1).pdf", ambos byte a byte
   iguais ao original). Considera duplicata: mesmo número, mesma data e mesmo
-  tamanho. Mantém o nome mais curto (o nome padrão "DDMMAAAA - NNNNN.pdf")."""
+  conteúdo (sha256; sem o PDF baixado, usa o tamanho como aproximação).
+  Mantém o nome mais curto (o nome padrão "DDMMAAAA - NNNNN.pdf")."""
   unicas = {}
   for entry in sorted(entries, key=lambda e: len(e["name"])):
-    chave = (entry["nrDiarioOficial"], entry["dataPublicacao"], entry["sizeInBytes"])
+    conteudo = entry.get("sha256") or entry["sizeInBytes"]
+    chave = (entry["nrDiarioOficial"], entry["dataPublicacao"], conteudo)
     unicas.setdefault(chave, entry)
   return sorted(unicas.values(), key=publication_date)
 
@@ -147,9 +179,7 @@ def save_listing(diarios: list[dict], initial_date: date, final_date: date, tota
   OUTPUT.write_text(json.dumps(listing, ensure_ascii=False, indent=2), encoding="utf-8")
   return OUTPUT
 
-def extracao_fortaleza(download: bool) -> None:
-  final_date = date.today()
-  initial_date = final_date - timedelta(days=59)
+def extracao_fortaleza(initial_date: date, final_date: date, download: bool) -> None:
   collected_at = datetime.now().astimezone().isoformat(timespec="seconds")
   req_session = requests.Session()
 
@@ -161,19 +191,27 @@ def extracao_fortaleza(download: bool) -> None:
     total_pages += pages
     listaDiarios.extend(filtrar_por_data(entries, initial_date, final_date))
 
-  listaDiarios = remover_duplicatas(listaDiarios)
-
+  # Com download, baixa tudo antes e remove duplicatas pelo hash do conteúdo.
   if download:
     listaDiarios = baixa_pdfs(listaDiarios, req_session)
+  listaDiarios = remover_duplicatas(listaDiarios)
 
   path = save_listing(listaDiarios, initial_date, final_date, total_pages, collected_at)
   print(f"Total: {len(listaDiarios)} diários em {total_pages} página(s) -> {path}")
 
 if __name__ == "__main__":
   logging.info("Executando extração de listagem do Diário Oficial de Fortaleza...\n")
+  hoje = date.today()
   parser = argparse.ArgumentParser(description="Extrai listagem do Diário Oficial de Fortaleza.")
-  parser.add_argument("--download", type=bool, default=False, help="Se True, baixa os PDFs; se False, apenas gera a listagem.")
+  parser.add_argument("data_inicial", nargs="?", type=date.fromisoformat, default=hoje - timedelta(days=59),
+                      help="AAAA-MM-DD (padrão: 59 dias antes de hoje, totalizando 60 dias)")
+  parser.add_argument("data_final", nargs="?", type=date.fromisoformat, default=hoje,
+                      help="AAAA-MM-DD (padrão: hoje)")
+  parser.add_argument("--download", action="store_true", help="Baixa os PDFs além de gerar a listagem.")
   args = parser.parse_args()
+  if args.data_inicial > args.data_final:
+    parser.error("data_inicial deve ser anterior ou igual a data_final")
+  logging.info(f"Intervalo: {args.data_inicial} a {args.data_final}")
   if args.download:
     logging.info("Download de PDFs ativado.")
-  extracao_fortaleza(args.download)
+  extracao_fortaleza(args.data_inicial, args.data_final, args.download)
