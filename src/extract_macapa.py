@@ -2,7 +2,6 @@ import argparse
 import hashlib
 import json
 import logging
-import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from time import sleep
@@ -21,8 +20,6 @@ OUTPUT = Path("data/raw/macapa.json")
 OUTPUT_JSONL = Path("data/macapa.jsonl")
 PDF_DIR = Path("data/pdf/macapa")
 DELAY_SECONDS = 2
-# Título no formato "DIÁRIO OFICIAL Nº: 5422-26/11/2026" ou "...Nº: 5234-A-12/02/2026"
-TITULO = re.compile(r"Nº:\s*(\d+)((?:-[A-Z])*)-(\d{2}/\d{2}/\d{4})")
 
 
 def livewire_call(
@@ -103,15 +100,12 @@ def data_item(item: dict) -> date:
   return datetime.strptime(item["date"], "%d/%m/%Y").date()
 
 def numero_edicao(item: dict) -> str:
-  """Número tirado do título. O campo "id" não serve: a edição "5234-A" tem o
-  mesmo id ("5234") da edição normal do dia."""
-  return TITULO.search(item["title"]).group(2)
+  return item["id"]
 
 def tipo_edicao(item: dict) -> str:
   """A fonte só tem edições numeradas ("5422") e edições "-A" ("5234-A"): uma
-  segunda edição com o mesmo número, no mesmo dia, em arquivo separado e menor.
-  O cabeçalho não traz rótulo; pela definição, é um suplemento."""
-  return "suplemento" if "-A" in numero_edicao(item) else "normal"
+  segunda edição com o mesmo número, no mesmo dia, em arquivo separado e menor."""
+  return "suplemento" if ('-A' in item["title"]) else "normal"
 
 def pdf_valido(path: Path) -> bool:
   try:
