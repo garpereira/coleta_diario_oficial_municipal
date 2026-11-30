@@ -2,7 +2,7 @@
   "fonte": "https://diariooficial.fortaleza.ce.gov.br/",
   "data_inicial": "2026-10-01",
   "data_final": "2026-11-29",
-  "coletado_em": "2026-11-29T03:37:26-03:00",
+  "coletado_em": "2026-11-29T05:21:09-03:00",
   "total_paginas": 2,
   "totais_api": {
     "2026": {
@@ -33,6 +33,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -56,6 +58,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -79,6 +83,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -102,6 +108,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -125,6 +133,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -148,6 +158,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -171,6 +183,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -196,6 +210,8 @@
         32
       ],
       "ocr_confianca": 0.97,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -225,6 +241,8 @@
         108
       ],
       "ocr_confianca": 0.994,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -248,6 +266,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -271,6 +291,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -294,6 +316,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -337,6 +361,8 @@
         82
       ],
       "ocr_confianca": 0.987,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -362,6 +388,8 @@
         36
       ],
       "ocr_confianca": 0.967,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -385,6 +413,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -408,6 +438,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -431,6 +463,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -454,6 +488,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -477,6 +513,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -502,6 +540,8 @@
         16
       ],
       "ocr_confianca": 0.975,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -527,6 +567,8 @@
         12
       ],
       "ocr_confianca": 0.948,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -550,6 +592,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -573,6 +617,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -596,6 +642,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -619,6 +667,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -642,6 +692,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -665,6 +717,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -690,6 +744,8 @@
         60
       ],
       "ocr_confianca": 0.995,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -715,6 +771,8 @@
         11
       ],
       "ocr_confianca": 0.992,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -738,6 +796,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -761,6 +821,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -786,6 +848,8 @@
         48
       ],
       "ocr_confianca": 0.988,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -809,6 +873,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -834,6 +900,8 @@
         2
       ],
       "ocr_confianca": 0.981,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -857,6 +925,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -880,6 +950,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -905,6 +977,8 @@
         47
       ],
       "ocr_confianca": 0.961,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     },
     {
@@ -928,6 +1002,8 @@
       "paginas_sem_texto": [],
       "paginas_ocr": [],
       "ocr_confianca": null,
+      "paginas_baixa_confianca": [],
+      "paginas_paisagem": [],
       "tipo": "normal"
     }
   ]
