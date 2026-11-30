@@ -1,38 +1,83 @@
-# coleta_diario_oficial_municipal
+# Coleta de diários oficiais: Fortaleza (CE) e Macapá (AP)
 
-- Provar que está completo
-- Coletar os últimos 60 dias a partir da data de execução
+**Intervalo coletado:** 2026-10-01 a 2026-11-29 (60 dias contando o dia da coleta, 29/11/2026).
+**Resultado:** Fortaleza, 38 edições (nº 18409–18446); Macapá, 38 edições (nº 5386–5423).
 
-Estrutura dos dados coletados:
+## Como rodar
 
-- Data de publicação e número da edição
-- Tipo: normal, extra ou suplemento, mapeando outros tipos para esses três e explicando o mapeamento no README
-- Normal: Edição regular do diário oficial, ou seja, a edição publicada em um dia útil, e horário normal de funcionamento do órgão público.
-- Extra: Edição extraordinária do diário oficial, publicada fora do horário normal de funcionamento do órgão público (qualquer hora ou dia [inclusive fins de semana]), geralmente para tratar de assuntos urgentes ou relevantes.
-- Suplemento: Edição complementar da edição normal do diário oficial, publicada no mesmo dia.
-- URL do documento original (PDF ou página)
-- Texto completo extraído do documento
-- Data e hora da coleta, com fuso horário (ISO 8601)
+É Necessário Python 3.12 e [uv](https://github.com/astral-sh/uv) para rodar os scripts. Instale dependências com `uv sync`. Rode os coletores e o verificador com:
 
-# Perguntas
+```bash
+uv sync
 
-O texto deve ser apenas extraído e pronto?
-É necessário fazer algum tipo de estruturação de como os documentos estão organizados, como por exemplo, por processo, extrato de termo, portaria, etc? Ou apenas o texto completo extraído do documento é suficiente?
+# Coletores
+uv run python src/extract_fortaleza.py AAAA-MM-DD AAAA-MM-DD   # padrão: últimos 60 dias
+uv run python src/extract_macapa.py    AAAA-MM-DD AAAA-MM-DD
 
-# Como cada fonte funciona e o que descobri sobre elas:
+# Verificação
+uv run python src/verifica.py fortaleza --amostra-ocr 20         # exit 1 se achar problema
+uv run python src/verifica.py macapa
+```
 
-## Diário Oficial de Fortaleza (CE)
+Saída: `data/<fonte>.jsonl`, uma edição por linha. JSONL porque cada linha é independente: lê em streaming e vai direto para um indexador. A listagem crua da fonte fica em `data/raw/`.
 
-Os arquivos PDF do diário oficial de Fortaleza possuem as informações de data, número do diário. Não possui explicitamente qual o tipo de diário, mas é possível inferir através da data de publicação.
-O desafio é a estrutura: duas colunas, atos separados por \*\*\* \*\*\* \*\*\* e a ordem de leitura.
-Os arquivos possuem tabelas e imagens,
+## Como cada fonte funciona
 
-## Diário Oficial de Macapá (AP)
+**Fortaleza:**
 
-Os arquivos PDF do diário oficial de Macapá possuem as informações de data, número do diário, não possui explicitamente qual o tipo de diário, mas é possível inferir através da data de publicação.
+- `POST /api/search` por ano, permite envio de payload de 200 itens por página, diminuindo a paginação e conseguentemente a quantidade de requests necessárias;
 
-É possível que o arquivo esteja disponibilizado na forma como documento digitalizado, ou seja, como uma imagem, e não como um texto pesquisável. Nesse caso, será necessário utilizar téncnicas de OCR (Optical Character Recognition) para extrair o texto do documento.
+- Response retorna um json contendo a estrutura de cada diário. A informação de tipo do diário é obtida por essa estrutura, pesquisando diários mais antigos observei que suplemento é marcado no arquivo/número (`Suplemento - … - 18175.pdf`, `18175s`); o que facilitou a atribuição de seu tipo.
 
-## Resumo o que fazer
+- Permite busca por ano e mês. Buscas com menos de ~5 s de intervalo disparam captcha; o coletor espera 6 s e, se aparecer, para, sem contornar.
 
-O ideal é fazer uma verificação página a página, verificando se a página contém texto pesquisável ou se é uma imagem. Caso seja uma imagem, será necessário aplicar técnicas de OCR para extrair o texto.
+- Arquivos PDFs em sua grande maioria muito bem estruturados e quase sempre formado somente por texto. Mas alguns diários podem conter imagens, principalmente documentos escaneados (ex de balancetes)
+
+- Achados: Alguns diários são republicados, gerando duplicidade, mudando seu nome com um `-t' ou algum adicional de string, mas com o mesmo número de edição, mesma quantidade de bytes informada e mesmo arquivo.pdf.
+
+**Macapá:**
+
+- Componente Livewire. `POST /livewire/update`, permite o envio de payload com ou sem data específica, retornando todos os registrios de diários do site, possui token de sessão. A pesquisa utiliza uma chamada de método `search` para requisitar os dados;
+
+- Retorna estrutura json contendo informações dos diários, paginada. O método `setPage` permite avançar na paginação 15 itens por página.
+
+- Achados: **a busca exclui a data inicial**, o site retornar resultados `ENTRE` a data inserida e por isso coloquei o coletor para buscar com um dia de folga em cada ponta e filtra localmente. O `id` não é único: o campo título pode conter informações se é diário suplementar. Os PDFs em sua grande parte são escaneados em duas colunas; alguns arquivos possuem pré-processamento de OCR; pode conter páginas do PDF giradas.
+
+- O suplemento é marcado pelo sufixo "-A" no título (`5234-A`: mesmo número e dia da normal, arquivo separado)
+
+Não achei edição extra em nenhuma fonte, e não houve suplemento no intervalo da pesquisa.
+Procurei fazer o menor número de requisições para obter os dados de interesse, respeitando os limites.
+
+## Como sei que não faltou nenhuma edição
+
+1. **Paginação completa:** Fortaleza informou 267 itens em 2026 e recebi 267.
+2. **Numeração contínua** nas duas fontes, sem lacunas.
+3. **Número e data de cada edição conferidos no cabeçalho do PDF.**
+4. **Texto completo:**
+
+- páginas do texto = páginas do PDF;
+- nenhuma página vazia, OCR com confiança ≥ 0,85 em cada página;
+- proporção de letras e palavras comuns;
+- em Fortaleza, 20 páginas sorteadas conferidas contra OCR da página inteira (90–100%).
+
+6. **O verificador pega erros:** 12 defeitos plantados terminaram com exit 1. Três problemas da própria fonte, conferidos na imagem, estão em `EXCECOES` e aparecem como aviso.
+
+## Limites
+
+- **O que quebraria primeiro:** Ambos extratores possuem soluções aplicadas a sua estrutura individual, então, caso uma nova fonte de diário fosse incluída, da forma como está a estrutura lógica da solução hoje, seria necessário atacar individualmente o novo problema. Agora, se a estrutura das fontes que já estão em funcionamento mudasse, bom, como a requisição e obenção dos dados está totalmente dependente da estrutura json que as fontes estão retornando, acho que seria isso que faria o algoritmo deixar de funcionar.
+
+- **Parte mais frágil:** Não ter um tratamento robusto para exceções decorrente de falha de conexão com a fonte, se houver uma variação no tempo de conexão, não permitindo que o tempo de timeout seja suficiente para lidar, o algoritmo vai retornar uma exceção e vai parar, sendo que essa é a parte crucial da proposta da solução desse problema, garantr uqe as fontes sejam obtidas, para que a extração posteriore de seus dados seja realizada.
+
+- **Com mais tempo:** Testaria mais ténicas de extração de conteúdo dos PDFs para garantir maior confiança que os dados foram obtidos de forma íntegra. Separaria melhor as responsabilidades de cada método. Faria uma rotina de testes mais robusta. Testaria utilizar docling com Pydantic com técnicas de extração estrututrada de dados, identificando os campos dos documentos, e criando templates de extrações. Testaria outros modelos de OCR. Utilizaria de agents para observação contínua e aprendizado com documentos de exemplos e saídas esperadas, enfim kk, acho que daria pra fazer muito mais coisa e aprender bastante também.
+
+## Uso de IA
+
+Usei o Claude Code.
+
+- **A IA escreveu** a extração de texto com OCR seletivo, a ordem em duas colunas, o tratamento de rotação, a saída JSONL e o verificador, procurei entender o que foi feito e como estava sendo aplicado nos documentos as abordagens sugeridas.
+
+- **Eu** investiguei as duas fontes (API e captcha de Fortaleza, protocolo Livewire de Macapá), e construi o modelo inicial de extração, encontrei os exemplos de suplemento e escolhi o OCR medindo alternativas: rapidocr + OpenVINO, ~3 s/página. Testei o docling com o mesmo motor: mesmo texto, 2x mais lento e pior em páginas giradas.
+
+- **Cortei** A sugestão detecção de "extra" pelo cabeçalho, sem caso real para validar, conferência busca × abas mensais de Macapá, que achou a data inicial exclusiva, mas virou complexidade depois da correção, porque adicionava uma camada de extração na fonte que não contribuiu para a melhoria da abordagem do problema.
+
+Foi muito interessante aplicar essas abordagens em cima desse problema proposto. Aprendi novas habilidades, principalmente com o uso de modelos de OCR e nova smadeiras de estruturar uma solução, atacando de forma mais efetiva o problema em questão.
