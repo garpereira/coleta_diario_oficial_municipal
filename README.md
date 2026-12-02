@@ -19,6 +19,32 @@ uv run python src/verifica.py fortaleza --amostra-ocr 20         # exit 1 se ach
 uv run python src/verifica.py macapa
 ```
 
+### Com Docker
+
+Só é preciso ter o Docker instalado: Python, uv, dependências e modelos do OCR ficam todos dentro da imagem. A pasta `data/` é montada como volume, então a saída fica na sua máquina.
+
+```bash
+docker compose build
+
+# Coleta as duas fontes e roda os dois verificadores (padrão: últimos 60 dias)
+docker compose run --rm coletor tudo
+docker compose run --rm coletor tudo 2026-10-01 2026-11-29
+
+# Comandos individuais (aceitam os mesmos parâmetros descritos abaixo)
+docker compose run --rm coletor fortaleza 2026-10-01 2026-11-29
+docker compose run --rm coletor macapa 2026-10-01 2026-11-29 --so-listagem
+docker compose run --rm coletor verifica fortaleza --amostra-ocr 20
+```
+
+| Comando | Equivale a |
+|---|---|
+| `fortaleza [args]` | `python src/extract_fortaleza.py [args]` |
+| `macapa [args]` | `python src/extract_macapa.py [args]` |
+| `verifica <fonte> [args]` | `python src/verifica.py <fonte> [args]` |
+| `tudo [data_inicial] [data_final]` | os dois coletores e depois os dois verificadores |
+
+O código de saída do contêiner é o do script. Em `tudo`, os dois verificadores sempre rodam, e a saída é 1 se qualquer um deles encontrar erro. Por isso o contêiner pode ser usado direto como etapa de verificação num pipeline de CI/deploy. A imagem usa o fuso `America/Sao_Paulo`, então o `coletado_em` sai com `-03:00`, igual à execução local.
+
 ### Parâmetros dos coletores (`extract_fortaleza.py` e `extract_macapa.py`)
 
 Os dois coletores aceitam os mesmos parâmetros:

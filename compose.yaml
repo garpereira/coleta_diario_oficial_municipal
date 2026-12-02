@@ -1,0 +1,7 @@
+services:
+  coletor:
+    build: .
+    image: coleta-diario-oficial
+    # A saída (data/*.jsonl, data/raw, data/pdf) fica na máquina, não dentro do contêiner.
+    volumes:
+      - ./data:/app/data
