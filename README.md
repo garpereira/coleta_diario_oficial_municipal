@@ -19,6 +19,48 @@ uv run python src/verifica.py fortaleza --amostra-ocr 20         # exit 1 se ach
 uv run python src/verifica.py macapa
 ```
 
+### Parâmetros dos coletores (`extract_fortaleza.py` e `extract_macapa.py`)
+
+Os dois coletores aceitam os mesmos parâmetros:
+
+```
+uv run python src/extract_<fonte>.py [data_inicial] [data_final] [--so-listagem]
+```
+
+| Parâmetro | Tipo | Padrão | O que faz |
+|---|---|---|---|
+| `data_inicial` | posicional, `AAAA-MM-DD` | hoje − 59 dias | Primeiro dia do intervalo (inclusivo). |
+| `data_final` | posicional, `AAAA-MM-DD` | hoje | Último dia do intervalo (inclusivo). |
+| `--so-listagem` | flag | desligada | Consulta a fonte e grava só a listagem em `data/raw/<fonte>.json`. Não baixa PDFs, não extrai texto e não gera o `.jsonl`. |
+
+- **`data_inicial` / `data_final`**: as datas são posicionais, sem nome de flag. Passe as duas, só a inicial (a final fica sendo hoje) ou nenhuma. Sem datas, o coletor busca os últimos 60 dias contando hoje. Se `data_inicial` for maior que `data_final`, o script para com erro. Em Macapá o site exclui a data inicial da busca, então o coletor pede um dia a mais em cada ponta e filtra localmente. O intervalo informado aqui é sempre inclusivo nas duas pontas.
+- **`--so-listagem`**: faz só as requisições de listagem. É rápido, serve para conferir quantas edições existem no intervalo antes de rodar a coleta completa, que baixa os PDFs e roda OCR. Sem essa flag, o coletor também baixa os PDFs em `data/pdf/<fonte>/`, extrai o texto e grava `data/<fonte>.jsonl`. Em Fortaleza, a remoção de republicações duplicadas (feita pelo hash do PDF) só acontece com o download. Por isso a listagem gerada com `--so-listagem` pode conter essas duplicatas.
+
+Exemplos:
+
+```bash
+uv run python src/extract_fortaleza.py                           # últimos 60 dias, coleta completa
+uv run python src/extract_macapa.py 2026-10-01 2026-11-29        # intervalo fixo
+uv run python src/extract_macapa.py 2026-11-01                   # de 01/11 até hoje
+uv run python src/extract_fortaleza.py 2026-10-01 2026-11-29 --so-listagem
+```
+
+### Parâmetros do verificador (`verifica.py`)
+
+```
+uv run python src/verifica.py <fonte> [--amostra-ocr N]
+```
+
+| Parâmetro | Tipo | Padrão | O que faz |
+|---|---|---|---|
+| `fonte` | posicional, obrigatório | — | `fortaleza` ou `macapa`. Lê `data/<fonte>.jsonl` e `data/raw/<fonte>.json`. |
+| `--amostra-ocr N` | inteiro | `0` (desligado) | Sorteia `N` páginas que tiveram texto nativo (não OCR) e passa OCR na página inteira, para conferir se o texto extraído está completo. |
+
+- **`fonte`**: define quais arquivos são verificados. A coleta da fonte precisa ter rodado antes, sem `--so-listagem`. O verificador confere completude (paginação e numeração contínua), duplicatas, legibilidade do texto, número e data no cabeçalho do PDF e os metadados de cada edição.
+- **`--amostra-ocr N`**: é uma conferência independente do texto nativo. Para cada página sorteada, mede quanto das palavras lidas pelo OCR aparece no texto extraído. Abaixo de 85% vira erro. Precisa dos PDFs em `data/pdf/<fonte>/`, que só existem localmente depois da coleta e não vão para o git. Páginas sem PDF viram aviso e são puladas. O sorteio usa semente fixa, então a mesma amostra se repete entre execuções. Cada página leva alguns segundos de OCR. Faz mais sentido em Fortaleza, onde quase tudo é texto nativo. Em Macapá a maioria das páginas já passa por OCR e quase não sobra página para sortear.
+
+O verificador termina com **exit 0** se não encontrou erros e **exit 1** se encontrou algum. Avisos (incluindo os problemas da própria fonte listados em `EXCECOES`) aparecem no relatório, mas não mudam o código de saída.
+
 Saída: `data/<fonte>.jsonl`, uma edição por linha. JSONL porque cada linha é independente: lê em streaming e vai direto para um indexador. A listagem crua da fonte fica em `data/raw/`.
 
 ## Como cada fonte funciona
